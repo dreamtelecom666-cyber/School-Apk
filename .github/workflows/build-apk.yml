@@ -1,0 +1,164 @@
+name: Build APK and AAB
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.14.3' }
+
+      - name: প্রজেক্টের কাঠামো তৈরি
+        run: |
+          set -e
+          test -f index.html || (echo "index.html নেই" && exit 1)
+          test -f MainActivity.java || (echo "MainActivity.java নেই" && exit 1)
+          mkdir -p app/src/main/assets app/src/main/java/com/school/manage
+          cp index.html app/src/main/assets/index.html
+          cp MainActivity.java app/src/main/java/com/school/manage/MainActivity.java
+          cat > build.gradle <<'EOF_0'
+          plugins { id 'com.android.application' version '8.11.1' apply false }
+          EOF_0
+          cat > settings.gradle <<'EOF_1'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          rootProject.name = "SchoolApp"
+          include(":app")
+          EOF_1
+          cat > gradle.properties <<'EOF_2'
+          org.gradle.jvmargs=-Xmx2g
+          android.useAndroidX=true
+          EOF_2
+          mkdir -p app
+          cat > app/build.gradle <<'EOF_3'
+          plugins { id 'com.android.application' }
+          
+          def ksPath = System.getenv('KEYSTORE_PATH')
+          
+          android {
+              namespace 'com.school.manage'
+              compileSdk 36
+              defaultConfig {
+                  applicationId 'com.school.manage'   // প্রকাশের পর এটি আর বদলানো যায় না
+                  minSdk 24
+                  targetSdk 36                        // Play Store: ৩১ আগস্ট ২০২৬ থেকে API 36 বাধ্যতামূলক
+                  // প্রতিটি আপলোডে versionCode বাড়াতে হয়; GitHub Actions রান নম্বর ব্যবহার করা হচ্ছে
+                  versionCode (System.getenv('GITHUB_RUN_NUMBER') ? System.getenv('GITHUB_RUN_NUMBER').toInteger() : 1)
+                  versionName '1.0'
+              }
+              signingConfigs {
+                  release {
+                      if (ksPath) {
+                          storeFile file(ksPath)
+                          storePassword System.getenv('KEYSTORE_PASSWORD')
+                          keyAlias System.getenv('KEY_ALIAS')
+                          keyPassword System.getenv('KEY_PASSWORD')
+                      }
+                  }
+              }
+              buildTypes {
+                  release {
+                      minifyEnabled false
+                      if (ksPath) signingConfig signingConfigs.release
+                  }
+              }
+              lint { abortOnError false }
+              compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+          }
+          EOF_3
+          mkdir -p app/src/main
+          cat > app/src/main/AndroidManifest.xml <<'EOF_4'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET"/>
+              <uses-permission android:name="android.permission.CAMERA"/>
+              <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28"/>
+              <uses-feature android:name="android.hardware.camera" android:required="false"/>
+              <application
+                  android:label="@string/app_name"
+                  android:icon="@mipmap/ic_launcher"
+                  android:roundIcon="@mipmap/ic_launcher"
+                  android:allowBackup="false"
+                  android:usesCleartextTraffic="false"
+                  android:hardwareAccelerated="true"
+                  android:theme="@style/AppTheme">
+                  <activity android:name=".MainActivity" android:exported="true"
+                      android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout"
+                      android:windowSoftInputMode="adjustResize">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF_4
+          mkdir -p app/src/main/res/values
+          cat > app/src/main/res/values/strings.xml <<'EOF_5'
+          <resources><string name="app_name">স্কুল ম্যানেজমেন্ট</string></resources>
+          EOF_5
+          mkdir -p app/src/main/res/values
+          cat > app/src/main/res/values/styles.xml <<'EOF_6'
+          <resources>
+              <style name="AppTheme" parent="android:Theme.Material.Light.NoActionBar">
+                  <item name="android:windowBackground">#FFFFFF</item>
+                  <item name="android:statusBarColor">#17325C</item>
+                  <item name="android:navigationBarColor">#17325C</item>
+              </style>
+          </resources>
+          EOF_6
+          mkdir -p app/src/main/res/values
+          cat > app/src/main/res/values/colors.xml <<'EOF_7'
+          <resources><color name="ic_bg">#17325C</color></resources>
+          EOF_7
+          mkdir -p app/src/main/res/drawable
+          cat > app/src/main/res/drawable/ic_fg.xml <<'EOF_8'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+              <path android:fillColor="#FFFFFF" android:pathData="M54,30 L82,44 L54,58 L26,44 Z"/>
+              <path android:fillColor="#F3E2B3" android:pathData="M38,54 L38,66 C38,70 46,74 54,74 C62,74 70,70 70,66 L70,54 L54,62 Z"/>
+              <path android:fillColor="#C9982B" android:pathData="M80,47 L83,47 L83,64 L80,64 Z"/>
+          </vector>
+          EOF_8
+          mkdir -p app/src/main/res/mipmap-anydpi-v26
+          cat > app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml <<'EOF_9'
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/ic_bg"/>
+              <foreground android:drawable="@drawable/ic_fg"/>
+          </adaptive-icon>
+          EOF_9
+          mkdir -p app/src/main/res/mipmap
+          cat > app/src/main/res/mipmap/ic_launcher.xml <<'EOF_10'
+          <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+              <item><shape android:shape="rectangle"><solid android:color="#17325C"/></shape></item>
+              <item android:drawable="@drawable/ic_fg"/>
+          </layer-list>
+          EOF_10
+
+      - name: Debug APK
+        run: gradle assembleDebug --no-daemon
+
+      - name: Signed AAB (Play Store, ঐচ্ছিক)
+        env:
+          KS_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -z "$KS_B64" ]; then echo "keystore secret নেই, AAB বাদ"; exit 0; fi
+          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/upload.jks"
+          export KEYSTORE_PATH="$RUNNER_TEMP/upload.jks"
+          gradle bundleRelease --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SchoolApp-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SchoolApp-release-aab
+          path: app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: ignore
